@@ -154,6 +154,7 @@ namespace ego_circle
     for(auto pnt : it_scan)
     {
       // if(pnt.r==pnt.r)
+      if(pnt.r >= scan.range_min && pnt.r <= scan.range_max)
       {
         insertPoint(cells_, pnt, clearing_enabled_);
       }
