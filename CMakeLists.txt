@@ -1,13 +1,42 @@
-cmake_minimum_required(VERSION 2.8.3)
+cmake_minimum_required(VERSION 3.5)
 project(egocircle)
 
-## Compile as C++11, supported in ROS Kinetic and newer
-# add_compile_options(-std=c++11)
+# Enable C++14 for ROS2 (C++14 is default in ROS2)
+# add_compile_options(-std=c++14)
 
-## Find catkin macros and libraries
-## if COMPONENTS list like find_package(catkin REQUIRED COMPONENTS xyz)
-## is used, also find other catkin packages
-find_package(catkin REQUIRED COMPONENTS
+# Find ament and ros2 dependencies
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(pcl_ros REQUIRED)
+find_package(pcl_conversions REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_sensor_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(Eigen3 REQUIRED NO_MODULE)
+
+# If you have dynamic reconfigure cfg files in ROS2, you'll need to generate them as well
+# You can use ros2 dynamic reconfigure feature, but it's a bit different, so be careful.
+
+# Add the dynamic reconfigure configuration
+# Uncomment this part if you're still planning to use dynamic reconfigure in ROS2
+# rosidl_generate_interfaces(${PROJECT_NAME}
+#   "cfg/egocircle.cfg"
+#   DEPENDENCIES std_msgs
+# )
+
+# Specify additional locations of header files
+include_directories(
+  include
+  ${rclcpp_INCLUDE_DIRS}
+)
+
+# Add library target
+add_library(${PROJECT_NAME} src/ego_circle.cpp)
+ament_target_dependencies(${PROJECT_NAME}
+  rclcpp
   geometry_msgs
   nav_msgs
   pcl_ros
@@ -16,54 +45,50 @@ find_package(catkin REQUIRED COMPONENTS
   tf2_ros
   tf2_sensor_msgs
   visualization_msgs
-  dynamic_reconfigure
+)
+target_link_libraries(${PROJECT_NAME}
+  Eigen3::Eigen
 )
 
-
-generate_dynamic_reconfigure_options(
-    cfg/egocircle.cfg
+# Add executable target
+add_executable(${PROJECT_NAME}_node src/ego_circle_node.cpp)
+ament_target_dependencies(${PROJECT_NAME}_node
+  rclcpp
+  geometry_msgs
+  nav_msgs
+  pcl_ros
+  pcl_conversions
+  sensor_msgs
+  tf2_ros
+  tf2_sensor_msgs
+  visualization_msgs
 )
 
-###################################
-## catkin specific configuration ##
-###################################
-## The catkin_package macro generates cmake config files for your package
-## Declare things to be passed to dependent projects
-## INCLUDE_DIRS: uncomment this if your package contains header files
-## LIBRARIES: libraries you create in this project that dependent projects also need
-## CATKIN_DEPENDS: catkin_packages dependent projects also need
-## DEPENDS: system dependencies of this project that dependent projects also need
-catkin_package(
-  INCLUDE_DIRS include
-  LIBRARIES ego_circle_lib
-  CATKIN_DEPENDS geometry_msgs nav_msgs pcl_ros pcl_conversions sensor_msgs tf2_ros tf2_sensor_msgs visualization_msgs dynamic_reconfigure
+# Link libraries to the executable
+target_link_libraries(${PROJECT_NAME}_node
+  ${PROJECT_NAME}
 )
 
-###########
-## Build ##
-###########
-
-## Specify additional locations of header files
-## Your package locations should be listed before other locations
-include_directories(
-  include
-  ${catkin_INCLUDE_DIRS}
+# Install targets
+install(
+  DIRECTORY include/
+  DESTINATION share/${PROJECT_NAME}/include
 )
 
-
-
-# Target names are not consistent with filenames to avoid breaking api changes
-add_library(ego_circle_lib src/ego_circle.cpp)
-add_dependencies(ego_circle_lib ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-target_compile_options(ego_circle_lib PUBLIC -std=c++11)
-target_link_libraries(ego_circle_lib 
-  ${catkin_LIBRARIES}
+install(
+  TARGETS ${PROJECT_NAME}_node ${PROJECT_NAME}
+  DESTINATION lib/${PROJECT_NAME}
 )
 
-add_executable(ego_circle src/ego_circle_node.cpp)
-add_dependencies(ego_circle ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
-target_compile_options(ego_circle PUBLIC -std=c++11)
-target_link_libraries(ego_circle
-  ego_circle_lib
-  ${catkin_LIBRARIES}
+ament_export_dependencies(rclcpp 
+  geometry_msgs 
+  nav_msgs 
+  pcl_ros 
+  pcl_conversions 
+  sensor_msgs 
+  tf2_ros 
+  tf2_sensor_msgs 
+  visualization_msgs 
 )
+ament_package()
+

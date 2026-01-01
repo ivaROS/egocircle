@@ -4,23 +4,24 @@
 #include <vector>
 #include <cmath>
 
-#include <geometry_msgs/TransformStamped.h>
-#include <tf/LinearMath/Matrix3x3.h>
+#include <geometry_msgs/msg/transform_stamped.hpp>
+#include <tf2/LinearMath/Matrix3x3.h>
 
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/transform_listener.h>
-#include <message_filters/subscriber.h>
+#include <message_filters/subscriber.hpp>
 #include <tf2_ros/message_filter.h>
-#include <nav_msgs/Odometry.h>
-#include <visualization_msgs/Marker.h>
-#include <sensor_msgs/PointCloud2.h>
+#include <nav_msgs/msg/odometry.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 #include <pcl/filters/filter.h>
-#include <tf2_sensor_msgs/tf2_sensor_msgs.h>
+#include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
 #include <deque>
-#include <sensor_msgs/LaserScan.h>
+#include <sensor_msgs/msg/laser_scan.hpp>
 
 #include <type_traits>
+#include <random>
 
 namespace ego_circle
 {
@@ -29,7 +30,7 @@ namespace ego_circle
   {
     float key = point.getKey();
     
-    ROS_DEBUG_STREAM("Inserting point [" << point.x << "," << point.y << "] depth_sq: " << key << ", clearing: " << clearing << ", cur_min: " << current_min_ << ", MAX_DEPTH_SQ: " << MAX_DEPTH_SQ);
+    RCLCPP_DEBUG_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Inserting point [" << point.x << "," << point.y << "] depth_sq: " << key << ", clearing: " << clearing << ", cur_min: " << current_min_ << ", MAX_DEPTH_SQ: " << MAX_DEPTH_SQ);
     
     if(clearing && !border_)
     {
@@ -103,7 +104,7 @@ namespace ego_circle
     for(const auto& point : points_)
     {
       EgoCircularPoint p = point;
-      ROS_INFO_STREAM("\t\t[" << p.x << "," << p.y << "]");
+      RCLCPP_INFO_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "\t\t[" << p.x << "," << p.y << "]");
     }
   }
   
@@ -128,10 +129,10 @@ namespace ego_circle
     }
   }
   
-  void EgoCircle::insertPoints(const sensor_msgs::LaserScan& scan)
+  void EgoCircle::insertPoints(const sensor_msgs::msg::LaserScan& scan)
   {
-    unsigned int start_ind = getIndex(scan.angle_min);
-    unsigned int end_ind = getIndex(scan.angle_max);
+    int start_ind = getIndex(scan.angle_min);
+    int end_ind = getIndex(scan.angle_max);
     
     cells_[start_ind].border_ = true;
     cells_[end_ind].border_ = true;
@@ -157,9 +158,9 @@ namespace ego_circle
   }
   
   
-  void EgoCircle::applyTransform(geometry_msgs::TransformStamped transform)
+  void EgoCircle::applyTransform(geometry_msgs::msg::TransformStamped transform)
   {
-    ros::WallTime start = ros::WallTime::now();
+    rclcpp::Time start = rclcpp::Clock(RCL_SYSTEM_TIME).now();
     SE2Transform trans(transform);
     
     for(EgoCircularCell& cell : cells_)
@@ -167,16 +168,16 @@ namespace ego_circle
       cell.applyTransform(trans);
     }
     
-    ros::WallTime end = ros::WallTime::now();
+    rclcpp::Time end = rclcpp::Clock(RCL_SYSTEM_TIME).now();
     
-    ROS_DEBUG_STREAM_NAMED("timing", "Applying transform took " <<  (end - start).toSec() * 1e3 << "ms");
+    RCLCPP_DEBUG_STREAM(rclcpp::get_logger("timing"), "Applying transform took " <<  (end - start).seconds() * 1e3 << "ms");
     
   }
   
   std::vector<float> EgoCircle::getDepths()
   {
     std::vector<float> depths(cells_.size());
-    for(unsigned int i = 0; i < cells_.size(); i++)
+    for(int i = 0; i < cells_.size(); i++)
     {
       const auto& cell = cells_[i];
       float depth = max_depth_;
@@ -199,13 +200,12 @@ namespace ego_circle
     std::vector<float> inflated_depths = depths; //(depths.size());
     
     std::vector<int> ns(depths.size());
-    for(unsigned int i = 0; i < depths.size(); i++)
+    for(int i = 0; i < depths.size(); i++)
     {
       ns[i] = getN(depths[i]);
-      //inflated_depths[i]-=inscribed_radius_;
     }
     int n;
-    for(int i = 0; i < (int)depths.size(); i++)
+    for(int i = 0; i < depths.size(); i++)
     {
       n = ns[i];
       
@@ -215,11 +215,6 @@ namespace ego_circle
         inflated_depths[ind] = std::min(depths[i] -inscribed_radius_,inflated_depths[ind]);
       }
       
-      //       for(int j = i+1; j <= i + n; j++)
-      //       {
-      //         int ind = (j < depths.size()) ? j : j - depths.size();
-      //         inflated_depths[ind] = std::min(depths[ind]-inscribed_radius_,depths[i]-inscribed_radius_);
-      //       }
     }
     
     return inflated_depths;
@@ -227,10 +222,10 @@ namespace ego_circle
   
   void EgoCircle::printPoints() const
   {
-    unsigned int id = 0;
+    int id = 0;
     for(const EgoCircularCell& cell : cells_)
     {
-      ROS_INFO_STREAM("\tCell #" << id << ":");
+      RCLCPP_INFO_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "\tCell #" << id << ":");
       cell.printPoints();
       id++;
     }
@@ -238,7 +233,7 @@ namespace ego_circle
   
   void EgoCircle::countPoints() const
   {
-    unsigned int num_points = 0;
+    int num_points = 0;
     
     for(auto cell : cells_)
     {
@@ -248,7 +243,7 @@ namespace ego_circle
       }
     }
     
-    ROS_INFO_STREAM("Counted " << num_points << " points");
+    RCLCPP_INFO_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Counted " << num_points << " points");
     
   }
   
@@ -256,7 +251,7 @@ namespace ego_circle
   
   EgoCircle::iterator EgoCircle::begin()
   {
-    for(unsigned int i = 0; i < cells_.size(); i++)
+    for(int i = 0; i < cells_.size(); i++)
     {
       if(cells_[i].points_.size() > 0)
       {
@@ -290,17 +285,15 @@ namespace ego_circle
     }
   }
   
-  std_msgs::ColorRGBA getConfidenceColor(float confidence, float max_conf)
+  std_msgs::msg::ColorRGBA getConfidenceColor(float confidence, float max_conf)
   {
     
     confidence = std::min(confidence, max_conf);
     
-    //https://stackoverflow.com/questions/12875486/what-is-the-algorithm-to-create-colors-for-a-heatmap
     float fH = (1.0 - (confidence / max_conf)) * 240;
     float fS = 1.0;
     float fV = .5;
     
-    //https://gist.github.com/fairlight1337/4935ae72bcbcc1ba5c72
     float fC = fV * fS; // Chroma
     float fHPrime = fmod(fH / 60.0, 6);
     float fX = fC * (1 - fabs(fmod(fHPrime, 2) - 1));
@@ -342,7 +335,7 @@ namespace ego_circle
     fG += fM;
     fB += fM;
     
-    std_msgs::ColorRGBA color;
+    std_msgs::msg::ColorRGBA color;
     color.a = 1.0;
     color.r = fR;
     color.b = fB;
@@ -353,14 +346,19 @@ namespace ego_circle
   
   
   
-  EgoCircleROS::EgoCircleROS(ros::NodeHandle nh, ros::NodeHandle pnh):
-    nh_(nh),
-    pnh_(pnh),
-    tf_listener_(tf_buffer_),
+  EgoCircleROS::EgoCircleROS(rclcpp::Node::SharedPtr node):
+    // node_(nh),
+    // tf_buffer_(node_->get_clock()),
+    // tf_listener_(tf_buffer_),
     ego_circle_(512),
     old_ego_circle_(512)
   {
-    
+    node_ = node;
+    tf_buffer_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
+    auto timer_interface = std::make_shared<tf2_ros::CreateTimerROS>(node_->get_node_base_interface(),
+                                                                      node_->get_node_timers_interface());
+    tf_buffer_->setCreateTimerInterface(timer_interface);
+    tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
   }
   
   bool EgoCircleROS::init()
@@ -369,68 +367,60 @@ namespace ego_circle
     std::string odom_topic = "odom";
     std::string pointcloud_topic = "pointcloud";
     std::string laserscan_topic = "scan";
-    
-    //ROS_WARN_STREAM("Swapping is good since object is move constructible: " << std::is_move_constructible<EgoCircle>());
-    
-    if(!pnh_.param<std::string>("base_frame_id", base_frame_id_, "base_link"))
-    {
-      pnh_.setParam("base_frame_id", base_frame_id_);
-    }
-    
-    if(!pnh_.param<std::string>("odom_frame_id", odom_frame_id_, "odom"))
-    {
-      pnh_.setParam("odom_frame_id", odom_frame_id_);
-    }
-    
-    dsrv_ = std::make_shared<dynamic_reconfigure::Server<egocircle::egocircleConfig> >(pnh_);
-    dynamic_reconfigure::Server<egocircle::egocircleConfig>::CallbackType cb = boost::bind(&EgoCircleROS::reconfigureCB, this, _1, _2);
-    dsrv_->setCallback(cb);
-    
-    pc_tf_filter_ = std::make_shared<PC_TF_Filter>(pc_subscriber_, tf_buffer_, odom_frame_id_, odom_queue_size, nh_); //NOTE: this is the correct form for any message but an odometry message
-    pc_tf_filter_->registerCallback(boost::bind(&EgoCircleROS::pointcloudCB, this, _1));
-    
-    //tf_filter_ = std::make_shared<TF_Filter>(odom_subscriber_, tf_buffer_, "base_footprint", odom_queue_size, nh_);
-    //tf_filter_->registerCallback(boost::bind(&EgoCircleROS::odomCB, this, _1));
-    pc_tf_filter_->setTolerance(ros::Duration(0.01));
+    std::string base_frame_id = "base_link";
+    std::string odom_frame_id = "odom";
+
+    base_frame_id_ = node_->declare_parameter("base_frame_id", base_frame_id);
+    odom_frame_id_ = node_->declare_parameter("odom_frame_id", odom_frame_id);
+    max_depth_ = node_->declare_parameter("max_depth", 5.0);
+
+    pc_tf_filter_ = std::make_shared<PC_TF_Filter>(pc_subscriber_, *tf_buffer_, odom_frame_id_, odom_queue_size, node_); //NOTE: this is the correct form for any message but an odometry message
+    pc_tf_filter_->registerCallback(std::bind(&EgoCircleROS::pointcloudCB, this, std::placeholders::_1));
+
+    pc_tf_filter_->setTolerance(rclcpp::Duration(0, 10000000));
     
     ego_circle_.clearing_enabled_ = true;
+
+    ls_tf_filter_ = std::make_shared<LS_TF_Filter>(ls_subscriber_, *tf_buffer_, odom_frame_id_, odom_queue_size, node_); //NOTE: this is the correct form for any message but an odometry message
+    ls_tf_filter_->registerCallback(std::bind(&EgoCircleROS::laserscanCB, this, std::placeholders::_1));
+    ls_tf_filter_->setTolerance(rclcpp::Duration(0, 10000000));
     
-    ls_tf_filter_ = std::make_shared<LS_TF_Filter>(ls_subscriber_, tf_buffer_, odom_frame_id_, odom_queue_size, nh_); //NOTE: this is the correct form for any message but an odometry message
-    ls_tf_filter_->registerCallback(boost::bind(&EgoCircleROS::laserscanCB, this, _1));
-    ls_tf_filter_->setTolerance(ros::Duration(0.01));
+    ls_subscriber_.subscribe(node_, laserscan_topic);
     
-    ls_subscriber_.subscribe(nh_, laserscan_topic, 5);
+    pc_subscriber_.subscribe(node_, pointcloud_topic);
     
-    pc_subscriber_.subscribe(nh_, pointcloud_topic, 5);
-    
-    //odom_subscriber_.subscribe(nh_, odom_topic, odom_queue_size);
-    vis_pub_ = nh_.advertise<visualization_msgs::Marker>("vis",5);
-    scan_pub_ = nh_.advertise<sensor_msgs::LaserScan>("point_scan",5);
-    inflated_scan_pub_ =  nh_.advertise<sensor_msgs::LaserScan>("inflated_point_scan",5);
+    vis_pub_ = node_->create_publisher<visualization_msgs::msg::Marker>("vis",5);
+    scan_pub_ = node_->create_publisher<sensor_msgs::msg::LaserScan>("point_scan",5);
+    inflated_scan_pub_ = node_->create_publisher<sensor_msgs::msg::LaserScan>("inflated_point_scan",5);
+
+    parameter_event_handler_ = std::make_shared<rclcpp::ParameterEventHandler>(node_);
+
+    parameter_event_handler_->add_parameter_callback("max_depth",
+            std::bind(&EgoCircleROS::reconfigureCB, this, std::placeholders::_1));
+
+    // Funny: init always succeeds unless it crashes
+    return true;
   }
   
-  void EgoCircleROS::reconfigureCB(const egocircle::egocircleConfig& config, uint32_t level)
+  void EgoCircleROS::reconfigureCB(const rclcpp::Parameter& param)
   {
-    {
-      //lock mutex
-      cur_config_ = config;
-    }
-    ROS_INFO_STREAM("ReconfigureCB: MaxDepth=" << cur_config_.max_depth);
+    max_depth_ = param.as_double();
+    RCLCPP_INFO_STREAM(node_->get_logger(), "ReconfigureCB: MaxDepth=" << max_depth_);
   }
   
   void EgoCircleROS::publishPoints()
   {
-    if(vis_pub_.getNumSubscribers()>0)
+    if(vis_pub_->get_subscription_count()>0)
     {
-      visualization_msgs::Marker msg = getVisualizationMsg();
-      vis_pub_.publish(msg);
+      visualization_msgs::msg::Marker msg = getVisualizationMsg();
+      vis_pub_->publish(msg);
     }
     
   }
   
-  void EgoCircleROS::odomCB(const nav_msgs::Odometry::ConstPtr& odom_msg)
+  void EgoCircleROS::odomCB(const nav_msgs::msg::Odometry::ConstSharedPtr& odom_msg)
   {
-    std_msgs::Header header = odom_msg->header;
+    std_msgs::msg::Header header = odom_msg->header;
     header.frame_id = odom_msg->child_frame_id;
     
     update(header);
@@ -438,46 +428,44 @@ namespace ego_circle
   
   void EgoCircleROS::prep()
   {
-    ROS_DEBUG_STREAM("pre-swap: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
+    RCLCPP_DEBUG_STREAM(node_->get_logger(), "pre-swap: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
     swap(ego_circle_, old_ego_circle_);
-    //std::swap(ego_circle_.cells_, old_ego_circle_.cells_);
-    ROS_DEBUG_STREAM("post-swap: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
+    RCLCPP_DEBUG_STREAM(node_->get_logger(), "post-swap: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
     
     {
-      //TODO: lock mutex here!
-      if(ego_circle_.max_depth_ == cur_config_.max_depth)
+      if(ego_circle_.max_depth_ == max_depth_)
       {
         ego_circle_.reset();
       }
       else
       {
-        ROS_INFO_STREAM("Setting new egocircle max depth to " << cur_config_.max_depth);
-        ego_circle_.reset(cur_config_.max_depth);
+        RCLCPP_INFO_STREAM(node_->get_logger(), "Setting new egocircle max depth to " << max_depth_);
+        ego_circle_.reset(max_depth_);
       }
       
     }
     
-    ROS_DEBUG_STREAM("post-reset: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
+    RCLCPP_DEBUG_STREAM(node_->get_logger(), "post-reset: ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
     
     
   }
   
-  void EgoCircleROS::pointcloudCB(const sensor_msgs::PointCloud2::ConstPtr& pointcloud_msg)
+  void EgoCircleROS::pointcloudCB(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& pointcloud_msg)
   {
-    ros::WallTime starttime = ros::WallTime::now();
+    rclcpp::Time starttime = rclcpp::Clock(RCL_SYSTEM_TIME).now();
     
     prep();
     
-    std_msgs::Header header = pointcloud_msg->header;
+    std_msgs::msg::Header header = pointcloud_msg->header;
     header.frame_id = base_frame_id_;
     
     try 
     {
-      geometry_msgs::TransformStamped transformStamped;
-      transformStamped = tf_buffer_.lookupTransform(base_frame_id_, header.stamp, pointcloud_msg->header.frame_id, header.stamp,
+      geometry_msgs::msg::TransformStamped transformStamped;
+      transformStamped = tf_buffer_->lookupTransform(base_frame_id_, header.stamp, pointcloud_msg->header.frame_id, header.stamp,
                                                     odom_frame_id_); 
       
-      sensor_msgs::PointCloud2 transformed_cloud;
+      sensor_msgs::msg::PointCloud2 transformed_cloud;
       
       tf2::doTransform(*pointcloud_msg, transformed_cloud, transformStamped);
       
@@ -487,7 +475,6 @@ namespace ego_circle
       
       PCLPointCloud::Ptr new_cloud(new PCLPointCloud);
       std::vector<int> mapping;
-      //Is this necessary?
       pcl::removeNaNFromPointCloud(*cloud, *new_cloud, mapping);
       
       
@@ -496,95 +483,91 @@ namespace ego_circle
     }
     catch (tf2::TransformException &ex) 
     {
-      ROS_WARN_STREAM("Problem finding transform:\n" <<ex.what());
+      RCLCPP_WARN_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Problem finding transform:\n" <<ex.what());
     }
     
     update(header);
     
-    ROS_DEBUG_STREAM_NAMED("timing", "Point insertion and update took " <<  (ros::WallTime::now() - starttime).toSec() * 1e3 << "ms");
+    RCLCPP_DEBUG_STREAM(rclcpp::get_logger("timing"), "Point insertion and update took " <<  (rclcpp::Clock(RCL_SYSTEM_TIME).now() - starttime).seconds() * 1e3 << "ms");
     
     
   }
   
   
-  void EgoCircleROS::laserscanCB(const sensor_msgs::LaserScan::ConstPtr& scan)
+  void EgoCircleROS::laserscanCB(const sensor_msgs::msg::LaserScan::ConstSharedPtr& scan)
   {
     if(scan)
     {
-      ros::WallTime starttime = ros::WallTime::now();
+      rclcpp::Time starttime = rclcpp::Clock(RCL_SYSTEM_TIME).now();
       
       prep();
       
-      std_msgs::Header header = scan->header;
-      ROS_DEBUG_STREAM("Now adding laser scan");
+      std_msgs::msg::Header header = scan->header;
+      RCLCPP_DEBUG_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Now adding laser scan");
       
-      ROS_DEBUG_STREAM("ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
+      RCLCPP_DEBUG_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "ego_circle_.max_depth_: " << ego_circle_.max_depth_ << ", old_ego_circle_.max_depth_: " << old_ego_circle_.max_depth_);
       
       ego_circle_.insertPoints(*scan);
       
       update(header);
       
-      ROS_DEBUG_STREAM_NAMED("timing", "Point insertion and update took " <<  (ros::WallTime::now() - starttime).toSec() * 1e3 << "ms");
+      RCLCPP_DEBUG_STREAM(rclcpp::get_logger("timing"), "Point insertion and update took " <<  (rclcpp::Clock(RCL_SYSTEM_TIME).now() - starttime).seconds() * 1e3 << "ms");
       
     }
     else
     {
-      ROS_WARN("Attempting to insert points from empty LaserScan message!");
+      RCLCPP_WARN(rclcpp::get_logger("DEFAULT_LOGGER"), "Attempting to insert points from empty LaserScan message!");
     }
   }
   
-  visualization_msgs::Marker EgoCircleROS::getVisualizationMsg()
+  visualization_msgs::msg::Marker EgoCircleROS::getVisualizationMsg()
   {
     float scale = .02;
     
-    visualization_msgs::Marker marker;
-    //marker.header.frame_id = odom_frame_id_;
-    //marker.header.stamp = old_header_.stamp;
+    visualization_msgs::msg::Marker marker;
     marker.header = old_header_;
-    marker.type = visualization_msgs::Marker::POINTS;
-    marker.action = visualization_msgs::Marker::ADD;
+    marker.type = visualization_msgs::msg::Marker::POINTS;
+    marker.action = visualization_msgs::msg::Marker::ADD;
     marker.ns = "all";
-    //     marker.color.a = .75;
-    //     marker.color.g = 1;
-    //     marker.color.r = 1;
     marker.scale.x = scale;
     marker.scale.y = scale;
     marker.scale.z = scale;
     
-    unsigned int num_cells = ego_circle_.cells_.size();
+    int num_cells = ego_circle_.cells_.size();
     
     
     for( EgoCircle::iterator it = ego_circle_.begin(); it != ego_circle_.end(); ++it)
     {
       EgoCircularPoint point = *it;
-      geometry_msgs::Point point_msg;
+      geometry_msgs::msg::Point point_msg;
       point_msg.x = point.x;
       point_msg.y = point.y;
       point_msg.z = 0;
       
-      unsigned int cell_id = it.getCell();
-      std_msgs::ColorRGBA color = getConfidenceColor(cell_id, num_cells);
+      int cell_id = it.getCell();
+      std_msgs::msg::ColorRGBA color = getConfidenceColor(cell_id, num_cells);
       
       marker.points.push_back(point_msg);
       marker.colors.push_back(color);
     }
     
-    ROS_INFO_STREAM_THROTTLE(1, "Total # points= " << marker.points.size());
-    ROS_DEBUG_STREAM("Publishing " << marker.points.size() << " points");
+    rclcpp::Clock clock;
+    RCLCPP_INFO_STREAM_THROTTLE(node_->get_logger(), clock, 1, "Total # points= " << marker.points.size());
+    RCLCPP_DEBUG_STREAM(node_->get_logger(), "Publishing " << marker.points.size() << " points");
     
     return marker;
   }
   
   void EgoCircleROS::publishDepthScans()
   {
-    bool publish_scans = scan_pub_.getNumSubscribers()>0;
-    bool publish_inflated_scans = inflated_scan_pub_.getNumSubscribers()>0;
+    bool publish_scans = scan_pub_->get_subscription_count()>0;
+    bool publish_inflated_scans = inflated_scan_pub_->get_subscription_count()>0;
     
     if(publish_scans || publish_inflated_scans)
     {
       std::vector<float> depths = ego_circle_.getDepths();
       
-      sensor_msgs::LaserScan scan;
+      sensor_msgs::msg::LaserScan scan;
       scan.header = old_header_;
       scan.angle_min= -std::acos(-1);
       scan.angle_max= std::acos(-1);
@@ -595,23 +578,23 @@ namespace ego_circle
       
       if(publish_scans)
       {
-        scan_pub_.publish(scan);
+        scan_pub_->publish(scan);
       }
       
       if(publish_inflated_scans)
       {
         scan.ranges = ego_circle_.inflateDepths(depths);
         
-        inflated_scan_pub_.publish(scan);
+        inflated_scan_pub_->publish(scan);
       }
     }
   }
   
-  bool EgoCircleROS::update(std_msgs::Header new_header)
+  bool EgoCircleROS::update(std_msgs::msg::Header new_header)
   {
     bool success = true;
     
-    if(old_header_.stamp > ros::Time(0))
+    if(old_header_.stamp.sec > 0)
     {
       success = update(old_header_, new_header);
     }
@@ -627,38 +610,37 @@ namespace ego_circle
   }
   
   
-  bool EgoCircleROS::update(std_msgs::Header old_header, std_msgs::Header new_header)
+  bool EgoCircleROS::update(std_msgs::msg::Header old_header, std_msgs::msg::Header new_header)
   {
     try
     {
-      ROS_DEBUG("Getting Transformation details");
-      geometry_msgs::TransformStamped trans = tf_buffer_.lookupTransform(new_header.frame_id, new_header.stamp,
+      RCLCPP_DEBUG(rclcpp::get_logger("DEFAULT_LOGGER"), "Getting Transformation details");
+      geometry_msgs::msg::TransformStamped trans = tf_buffer_->lookupTransform(new_header.frame_id, new_header.stamp,
                                                                          old_header.frame_id, old_header.stamp,
                                                                          odom_frame_id_); 
       old_ego_circle_.applyTransform(trans);
-      ROS_DEBUG_STREAM("Now inserting transformed old points into new egocircle");
+      RCLCPP_DEBUG_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Now inserting transformed old points into new egocircle");
       ego_circle_.insertPoints(old_ego_circle_);
     }
     catch (tf2::TransformException &ex) 
     {
-      ROS_WARN_STREAM("Problem finding transform:\n" <<ex.what());
+      RCLCPP_WARN_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Problem finding transform:\n" <<ex.what());
       return false;
     }
     return true;
   }
   
   
-  std::vector<EgoCircularPoint> makePoints(unsigned int num)
+  std::vector<EgoCircularPoint> makePoints(int num)
   {
     std::random_device rd;
     std::mt19937 gen(rd());
     
-    ROS_INFO_STREAM("Making " << num << " points");
+    RCLCPP_INFO_STREAM(rclcpp::get_logger("DEFAULT_LOGGER"), "Making " << num << " points");
     std::vector<EgoCircularPoint> points;
     
-    for(unsigned int i = 0; i < num; i++)
+    for(int i = 0; i < num; i++)
     {
-      //float d = std::fmod(i,4);
       float d = std::generate_canonical<double,10>(gen);
       float angle = 6.0 /num * i;
       float x = std::sin(angle)*d;

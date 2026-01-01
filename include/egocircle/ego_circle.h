@@ -5,24 +5,25 @@
 #include <vector>
 #include <cmath>
 
-#include <geometry_msgs/TransformStamped.h>
-#include <tf/LinearMath/Matrix3x3.h>
+#include <geometry_msgs/msg/transform_stamped.hpp>
+#include <tf2/LinearMath/Matrix3x3.h>
 
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/transform_listener.h>
-#include <message_filters/subscriber.h>
+#include <tf2_ros/buffer.h>
 #include <tf2_ros/message_filter.h>
-#include <nav_msgs/Odometry.h>
-#include <visualization_msgs/Marker.h>
-#include <sensor_msgs/PointCloud2.h>
+#include <tf2_ros/create_timer_ros.h>
+
+
+#include <message_filters/subscriber.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <pcl_conversions/pcl_conversions.h>
 #include <pcl/filters/filter.h>
-#include <tf2_sensor_msgs/tf2_sensor_msgs.h>
+#include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
 #include <deque>
-#include <sensor_msgs/LaserScan.h>
-#include <dynamic_reconfigure/server.h>
-
-#include <egocircle/egocircleConfig.h>
+#include <sensor_msgs/msg/laser_scan.hpp>
 
 namespace ego_circle
 {
@@ -68,7 +69,7 @@ struct PolarPoint
     theta(std::atan2(pnt.y,pnt.x))
   {}
   
-  operator EgoCircularPoint() const
+  operator EgoCircularPoint()
   {
     float x = std::cos(theta)*r;
     float y = std::sin(theta)*r;
@@ -94,15 +95,15 @@ struct SE2Transform
   {
   }
   
-  SE2Transform(geometry_msgs::TransformStamped trans)
+  SE2Transform(geometry_msgs::msg::TransformStamped trans)
   {
-    tf::Quaternion rotationQuaternion = tf::Quaternion(trans.transform.rotation.x,
+    tf2::Quaternion rotationQuaternion = tf2::Quaternion(trans.transform.rotation.x,
                                                        trans.transform.rotation.y,
                                                        trans.transform.rotation.z,
                                                        trans.transform.rotation.w);
     
     
-    tf::Matrix3x3 tempRotationMatrix = tf::Matrix3x3(rotationQuaternion);
+    tf2::Matrix3x3 tempRotationMatrix = tf2::Matrix3x3(rotationQuaternion);
     
     r0 = (float) tempRotationMatrix[0].getX();
     r1 = (float) tempRotationMatrix[0].getY();
@@ -124,7 +125,6 @@ void applyTransform(EgoCircularPoint& point, SE2Transform transform)
   point.y = transform.r3 * x + transform.r4 * y + transform.t1;
 }
 
-// Begin code copied from http://eliang.blogspot.com/2011/07/gotcha-of-c-map-and-set.html
 inline float discretize(float a)
 {
   return floorf(a * 100.0f) / 100.0f;
@@ -140,13 +140,11 @@ struct FloatCmp
     return aa < bb;
   }
 };
-// End copied code
 
 struct EgoCircularCell
 {
   float MAX_DEPTH_SQ;
   
-  //std::vector<float> x,y;
   std::vector<EgoCircularPoint> points_;
   float current_min_;
   bool cleared_=false;
@@ -181,7 +179,7 @@ typedef pcl::PointCloud<PCLPoint> PCLPointCloud;
 
 struct EgoCircleIndexer
 {
-  unsigned int size;
+  int size;
   float scale;
   
   EgoCircleIndexer() {}
@@ -191,18 +189,17 @@ struct EgoCircleIndexer
     scale(size/(2*std::acos(-1)))
   {}
     
-  //NOTE: All that matters is that cells are evenly mapped to a circle, so no rounding is necessary here
-  unsigned int getIndex(float angle) const
+  int getIndex(float angle) const
   {
-    return ((unsigned int)(angle * scale + size / 2)) % size;
+    return ((int)(angle * scale + size / 2)) % size;
   }
   
-  unsigned int getIndex(PolarPoint point) const
+  int getIndex(PolarPoint point) const
   {
     return getIndex(point.theta);
   }
   
-  unsigned int getIndex(EgoCircularPoint point) const
+  int getIndex(EgoCircularPoint point) const
   {
     return getIndex(PolarPoint(point));
   }
@@ -275,7 +272,7 @@ struct EgoCircle
   
   bool clearing_enabled_;
   
-  EgoCircle(unsigned int size) :
+  EgoCircle(int size) :
     indexer_(size),
     converter_(indexer_, inscribed_radius_)
   {
@@ -286,7 +283,7 @@ struct EgoCircle
   iterator end();
   
   template <typename T>
-  unsigned int getIndex(T point)
+  int getIndex(T point)
   {
     return indexer_.getIndex(point);
   }
@@ -294,13 +291,12 @@ struct EgoCircle
   template <typename T>
   void insertPoint(std::vector<EgoCircularCell>& cells, T point, bool clearing)
   {
-    unsigned int ind = getIndex(point);
+    int ind = getIndex(point);
     cells[ind].insertPoint(point, clearing);
   }
   
   void setMaxDepth(float max_depth, float max_depth_sq);
   
-  //TODO: if clearing, should clear first, then add all the points, otherwise risk clearing new points too
   void insertPoints(std::vector<EgoCircularCell>& cells, std::vector<EgoCircularPoint> points, bool clearing);
   
   void insertPoints(std::vector<EgoCircularPoint> points, bool clearing);
@@ -309,11 +305,10 @@ struct EgoCircle
   
   void insertPoints(PCLPointCloud points);
   
-  void insertPoints(const sensor_msgs::LaserScan& scan);
+  void insertPoints(const sensor_msgs::msg::LaserScan& scan);
   
-  //void updateCells();
 
-  void applyTransform(geometry_msgs::TransformStamped transform);
+  void applyTransform(geometry_msgs::msg::TransformStamped transform);
   
   std::vector<float> getDepths();
   
@@ -338,7 +333,6 @@ void swap(EgoCircle& lhs, EgoCircle& rhs)
 {
   std::swap(lhs.cells_, rhs.cells_);
   std::swap(lhs.max_depth_, rhs.max_depth_);
-  //Note: Currently, the rest of the fields are fixed, so no need to swap them
 }
 
 
@@ -347,18 +341,18 @@ class EgoCircleIter
 {
 private:
   EgoCircle& circle_;
-  unsigned int cell_id_;
+  int cell_id_;
   EgoCircularCell::iterator point_it_;
   
 public:
   
-  EgoCircleIter(EgoCircle& circle, unsigned int cell_id, EgoCircularCell::iterator point_it) :
+  EgoCircleIter(EgoCircle& circle, int cell_id, EgoCircularCell::iterator point_it) :
     circle_(circle),
     cell_id_(cell_id),
     point_it_(point_it)
   {}
   
-  unsigned int getCell() { return cell_id_; }
+  int getCell() { return cell_id_; }
   
   EgoCircleIter & operator++() 
   {
@@ -435,11 +429,11 @@ class LaserScanWrapper
 {
   friend LaserScanIter;
   
-  const sensor_msgs::LaserScan& scan_;
+  const sensor_msgs::msg::LaserScan& scan_;
   
   
 public:
-  LaserScanWrapper(const sensor_msgs::LaserScan& scan) :
+  LaserScanWrapper(const sensor_msgs::msg::LaserScan& scan) :
     scan_(scan)
   {
   }
@@ -458,7 +452,7 @@ private:
   float current_angle_;
   const float angle_inc_;
   
-  typedef decltype(sensor_msgs::LaserScan::ranges)::const_iterator Iterator;
+  typedef decltype(sensor_msgs::msg::LaserScan::ranges)::const_iterator Iterator;
   Iterator it_;
   
 public:
@@ -489,7 +483,6 @@ public:
   
   PolarPoint operator*() 
   {
-    //float r = *it_;
     
     PolarPoint pnt(*it_, current_angle_);
     return pnt;
@@ -514,69 +507,69 @@ LaserScanIter LaserScanWrapper::end()
   return LaserScanIter(scan_.ranges.end(),scan_.angle_max,scan_.angle_increment);
 }
 
-std_msgs::ColorRGBA getConfidenceColor(float confidence, float max_conf);
+std_msgs::msg::ColorRGBA getConfidenceColor(float confidence, float max_conf);
 
 class EgoCircleROS
 {
-  
 
+public:
+  EgoCircleROS(rclcpp::Node::SharedPtr nh);
   
-  typedef tf2_ros::MessageFilter<sensor_msgs::PointCloud2> PC_TF_Filter;
-  typedef tf2_ros::MessageFilter<sensor_msgs::LaserScan> LS_TF_Filter;
+  typedef tf2_ros::MessageFilter<sensor_msgs::msg::PointCloud2> PC_TF_Filter;
+  typedef tf2_ros::MessageFilter<sensor_msgs::msg::LaserScan> LS_TF_Filter;
   
 private:
-  ros::NodeHandle nh_, pnh_;
-  tf2_ros::Buffer tf_buffer_;
-  tf2_ros::TransformListener tf_listener_;
+  rclcpp::Node::SharedPtr node_;
+  std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   
-  message_filters::Subscriber<nav_msgs::Odometry> odom_subscriber_;
-  message_filters::Subscriber<sensor_msgs::PointCloud2> pc_subscriber_;
-  message_filters::Subscriber<sensor_msgs::LaserScan> ls_subscriber_;
+  message_filters::Subscriber<nav_msgs::msg::Odometry> odom_subscriber_;
+  message_filters::Subscriber<sensor_msgs::msg::PointCloud2> pc_subscriber_;
+  message_filters::Subscriber<sensor_msgs::msg::LaserScan> ls_subscriber_;
   
   std::shared_ptr<PC_TF_Filter> pc_tf_filter_;
   std::shared_ptr<LS_TF_Filter> ls_tf_filter_;
   
-  ros::Publisher vis_pub_, scan_pub_, inflated_scan_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr vis_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr scan_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr inflated_scan_pub_;
+
+  std::shared_ptr<rclcpp::ParameterEventHandler> parameter_event_handler_;
   
-  std_msgs::Header old_header_;
+  std_msgs::msg::Header old_header_;
   
   std::string odom_frame_id_;
   std::string base_frame_id_;
-  
-  std::shared_ptr<dynamic_reconfigure::Server<egocircle::egocircleConfig> > dsrv_;
-  egocircle::egocircleConfig cur_config_;
-  
-  
+  double max_depth_;
+
 public:
   EgoCircle ego_circle_,old_ego_circle_;
   static constexpr float OFFSET=1;
   
 public:
   
-  EgoCircleROS(ros::NodeHandle nh = ros::NodeHandle(), ros::NodeHandle pnh=ros::NodeHandle("~"));
   
   bool init();
   
   void publishPoints();
   
 private:
-  void reconfigureCB(const egocircle::egocircleConfig& config, uint32_t level);
+  void reconfigureCB(const rclcpp::Parameter& param);
   
-  void odomCB(const nav_msgs::Odometry::ConstPtr& odom_msg);
+  void odomCB(const nav_msgs::msg::Odometry::ConstSharedPtr& odom_msg);
   
-  void pointcloudCB(const sensor_msgs::PointCloud2::ConstPtr& pointcloud_msg);
+  void pointcloudCB(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& pointcloud_msg);
   
-  void laserscanCB(const sensor_msgs::LaserScan::ConstPtr& scan_msg);
+  void laserscanCB(const sensor_msgs::msg::LaserScan::ConstSharedPtr& scan_msg);
   
-  visualization_msgs::Marker getVisualizationMsg();
+  visualization_msgs::msg::Marker getVisualizationMsg();
   
-  //visualization_msgs::Marker getVisualizationMsgNearest();
   
   void publishDepthScans();
   
-  bool update(std_msgs::Header new_header);
+  bool update(std_msgs::msg::Header new_header);
   
-  bool update(std_msgs::Header old_header, std_msgs::Header new_header);
+  bool update(std_msgs::msg::Header old_header, std_msgs::msg::Header new_header);
   
   void prep();
 };
